@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Workflow Engine Console</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card-bg: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #10b981;
+      --running: #f59e0b;
+      --failed: #ef4444;
+      --blocked: #64748b;
+      --purple: #a855f7;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 20px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    h1 { font-size: 1.25rem; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      font-weight: 600;
+      text-transform: uppercase;
+      background: #0369a1;
+      color: #e0f2fe;
+    }
+
+    .metrics-bar {
+      display: flex;
+      gap: 16px;
+    }
+
+    .metric-pill {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      display: flex;
+      gap: 8px;
+    }
+    .metric-val { font-weight: 700; color: var(--accent); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    select, textarea, button, input {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 0.85rem;
+    }
+
+    textarea {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      height: 240px;
+      resize: vertical;
+    }
+
+    button {
+      background: #0284c7;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: background 0.15s;
+    }
+    button:hover { background: #0369a1; }
+    button.btn-sec {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    button.btn-sec:hover { background: #334155; }
+
+    /* Approval Banner */
+    .approval-box {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid #f59e0b;
+      border-radius: 8px;
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .approval-actions { display: flex; gap: 8px; }
+    .btn-approve { background: #10b981; }
+    .btn-approve:hover { background: #059669; }
+    .btn-reject { background: #ef4444; }
+    .btn-reject:hover { background: #dc2626; }
+
+    /* DAG Graph Canvas */
+    .dag-viewport {
+      position: relative;
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      min-height: 380px;
+      overflow: auto;
+      padding: 24px;
+    }
+
+    svg.edges-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .dag-nodes-container {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 32px;
+      z-index: 2;
+    }
+
+    .node-col {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .task-node {
+      background: #1e293b;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      width: 180px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+      transition: all 0.2s;
+    }
+
+    .task-node.SUCCEEDED { border-color: var(--success); background: rgba(16, 185, 129, 0.08); }
+    .task-node.RUNNING { border-color: var(--running); background: rgba(245, 158, 11, 0.08); animation: pulse 1.5s infinite; }
+    .task-node.DEAD { border-color: var(--failed); background: rgba(239, 68, 68, 0.08); }
+    .task-node.SKIPPED { border-color: #475569; border-style: dashed; opacity: 0.6; }
+    .task-node.BLOCKED { border-color: var(--blocked); opacity: 0.7; }
+    .task-node.PENDING { border-color: var(--accent); }
+    .task-node.COMPENSATED { border-color: var(--purple); background: rgba(168, 85, 247, 0.1); }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.4); }
+      50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); }
+    }
+
+    .node-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .node-type { font-size: 0.75rem; color: var(--text-muted); font-family: monospace; }
+    .node-status {
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .status-SUCCEEDED { background: #065f46; color: #a7f3d0; }
+    .status-RUNNING { background: #78350f; color: #fde68a; }
+    .status-DEAD { background: #7f1d1d; color: #fecaca; }
+    .status-SKIPPED { background: #334155; color: #cbd5e1; }
+    .status-BLOCKED { background: #1e293b; color: #94a3b8; }
+    .status-PENDING { background: #0c4a6e; color: #bae6fd; }
+
+    /* Timeline & Events */
+    .events-stream {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.75rem;
+    }
+
+    .event-row {
+      display: flex;
+      gap: 12px;
+      padding: 4px 8px;
+      background: #0f172a;
+      border-radius: 4px;
+      border-left: 3px solid var(--accent);
+    }
+    .event-type { font-weight: 600; min-width: 120px; }
+    .event-meta { color: var(--text-muted); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>
+      <span>⚡ Workflow Engine Console</span>
+      <span class="badge">Live</span>
+    </h1>
+    <div class="metrics-bar">
+      <div class="metric-pill">Active Workflow: <span class="metric-val" id="wf-active-id">None</span></div>
+      <div class="metric-pill">Status: <span class="metric-val" id="wf-active-status">-</span></div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Left Column: Submit & Controls -->
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <div class="card">
+        <div class="card-title">Submit Workflow</div>
+        <select id="template-select" onchange="loadTemplate()">
+          <option value="linear">1. Linear Fulfillment DAG (4 Steps)</option>
+          <option value="saga">2. Saga Rollback (Failure Simulation)</option>
+          <option value="fanout">3. Diamond Fan-Out / Fan-In</option>
+          <option value="approval">4. Human-In-The-Loop Approval Gate</option>
+        </select>
+        <textarea id="payload-input"></textarea>
+        <button onclick="submitWorkflow()">Launch Workflow</button>
+      </div>
+
+      <!-- Human-in-the-loop approval container -->
+      <div class="approval-box" id="approval-box">
+        <div style="font-weight: 600; color: #f59e0b;">⚠️ Operator Approval Required</div>
+        <div style="font-size: 0.8rem; color: #cbd5e1;" id="approval-desc">Task requires manual sign-off before proceeding.</div>
+        <div class="approval-actions">
+          <button class="btn-approve" onclick="decideApproval(true)">Approve Execution</button>
+          <button class="btn-reject" onclick="decideApproval(false)">Reject & Fail</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Audit Trail & Event Log</div>
+        <div class="events-stream" id="events-stream">
+          <div style="color: var(--text-muted);">No events recorded yet.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Live DAG Visualization -->
+    <div class="card" style="min-height: 600px;">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="card-title">Live DAG Execution Graph</div>
+        <div style="display: flex; gap: 8px; font-size: 0.8rem; color: var(--text-muted);">
+          <span>Auto-refresh: 1s</span>
+          <button class="btn-sec" style="padding: 2px 8px; font-size: 0.75rem;" onclick="pollState()">Refresh</button>
+        </div>
+      </div>
+
+      <div class="dag-viewport" id="dag-viewport">
+        <div class="dag-nodes-container" id="nodes-container">
+          <!-- Dynamically populated -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const templates = {
+      linear: {
+        name: "order-fulfillment",
+        failurePolicy: "SKIP_DESCENDANTS",
+        tasks: [
+          { id: "validate_order", type: "echo", priority: 10 },
+          { id: "charge_payment", type: "echo", priority: 10, compensationType: "refund_payment" },
+          { id: "reserve_inventory", type: "echo", priority: 5, compensationType: "release_inventory" },
+          { id: "ship_goods", type: "echo", priority: 0 }
+        ],
+        dependencies: [
+          ["validate_order", "charge_payment"],
+          ["charge_payment", "reserve_inventory"],
+          ["reserve_inventory", "ship_goods"]
+        ]
+      },
+      saga: {
+        name: "saga-compensation-demo",
+        failurePolicy: "SKIP_DESCENDANTS",
+        tasks: [
+          { id: "create_reservation", type: "echo", priority: 10, compensationType: "cancel_reservation" },
+          { id: "debit_account", type: "echo", priority: 10, compensationType: "credit_account" },
+          { id: "issue_ticket", type: "fail", maxAttempts: 1, priority: 5 } // will die and trigger reverse saga
+        ],
+        dependencies: [
+          ["create_reservation", "debit_account"],
+          ["debit_account", "issue_ticket"]
+        ]
+      },
+      fanout: {
+        name: "diamond-etl",
+        failurePolicy: "SKIP_DESCENDANTS",
+        tasks: [
+          { id: "extract", type: "echo", priority: 10 },
+          { id: "transform_alpha", type: "echo", priority: 5 },
+          { id: "transform_beta", type: "echo", priority: 5 },
+          { id: "load_warehouse", type: "echo", priority: 0 }
+        ],
+        dependencies: [
+          ["extract", "transform_alpha"],
+          ["extract", "transform_beta"],
+          ["transform_alpha", "load_warehouse"],
+          ["transform_beta", "load_warehouse"]
+        ]
+      },
+      approval: {
+        name: "deploy-production-hitl",
+        failurePolicy: "FAIL_FAST",
+        tasks: [
+          { id: "run_ci_tests", type: "echo", priority: 10 },
+          { id: "request_signoff", type: "echo", priority: 5 },
+          { id: "promote_to_prod", type: "echo", priority: 0 }
+        ],
+        dependencies: [
+          ["run_ci_tests", "request_signoff"],
+          ["request_signoff", "promote_to_prod"]
+        ]
+      }
+    };
+
+    let activeWorkflowId = null;
+    let pollInterval = null;
+    let pendingApprovalJobId = null;
+
+    function loadTemplate() {
+      const selected = document.getElementById("template-select").value;
+      document.getElementById("payload-input").value = JSON.stringify(templates[selected], null, 2);
+    }
+
+    async function submitWorkflow() {
+      try {
+        const payload = JSON.parse(document.getElementById("payload-input").value);
+        const res = await fetch("/api/v1/workflows", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          alert("Submission error: " + (err.error || res.statusText));
+          return;
+        }
+        const data = await res.json();
+        activeWorkflowId = data.id;
+        document.getElementById("wf-active-id").innerText = activeWorkflowId.slice(0, 8) + "...";
+        document.getElementById("wf-active-status").innerText = data.status;
+
+        if (pollInterval) clearInterval(pollInterval);
+        pollInterval = setInterval(pollState, 1000);
+        pollState();
+      } catch (e) {
+        alert("Invalid JSON: " + e.message);
+      }
+    }
+
+    async function pollState() {
+      if (!activeWorkflowId) return;
+
+      try {
+        const [wfRes, tasksRes, eventsRes, approvalsRes] = await Promise.all([
+          fetch(`/api/v1/workflows/${activeWorkflowId}`),
+          fetch(`/api/v1/workflows/${activeWorkflowId}/tasks`),
+          fetch(`/api/v1/workflows/${activeWorkflowId}/events`),
+          fetch('/api/v1/approvals/pending').catch(() => ({ ok: false }))
+        ]);
+
+        if (wfRes.ok) {
+          const wf = await wfRes.json();
+          document.getElementById("wf-active-status").innerText = wf.status;
+          if (wf.status === "SUCCEEDED") document.getElementById("wf-active-status").style.color = "var(--success)";
+          else if (wf.status === "FAILED") document.getElementById("wf-active-status").style.color = "var(--failed)";
+          else document.getElementById("wf-active-status").style.color = "var(--running)";
+        }
+
+        if (tasksRes.ok) {
+          const tasks = await tasksRes.json();
+          renderDag(tasks);
+        }
+
+        if (eventsRes.ok) {
+          const events = await eventsRes.json();
+          renderEvents(events);
+        }
+
+        if (approvalsRes.ok) {
+          const approvals = await approvalsRes.json();
+          const activeApproval = approvals.find(a => a.status === "PENDING");
+          const box = document.getElementById("approval-box");
+          if (activeApproval) {
+            box.style.display = "flex";
+            pendingApprovalJobId = activeApproval.jobId;
+            document.getElementById("approval-desc").innerText = `Job ${pendingApprovalJobId.slice(0,8)} requires sign-off. Reason: ${activeApproval.reason || 'None'}`;
+          } else {
+            box.style.display = "none";
+            pendingApprovalJobId = null;
+          }
+        }
+      } catch (err) {
+        console.error("Poll failed", err);
+      }
+    }
+
+    async function decideApproval(approved) {
+      if (!pendingApprovalJobId) return;
+      const endpoint = approved ? `/api/v1/approvals/${pendingApprovalJobId}/approve` : `/api/v1/approvals/${pendingApprovalJobId}/reject`;
+      await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decider: "dashboard-operator" })
+      });
+      document.getElementById("approval-box").style.display = "none";
+      pollState();
+    }
+
+    function renderDag(tasks) {
+      const container = document.getElementById("nodes-container");
+      container.innerHTML = "";
+
+      tasks.forEach(task => {
+        const el = document.createElement("div");
+        el.className = `task-node ${task.status}`;
+        el.innerHTML = `
+          <div class="node-header">
+            <span>${task.key}</span>
+            <span class="node-status status-${task.status}">${task.status}</span>
+          </div>
+          <div class="node-type">type: ${task.type}</div>
+          <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 6px;">
+            Attempts: ${task.attempts}/${task.maxAttempts} | Pri: ${task.priority}
+          </div>
+          ${task.lastError ? `<div style="font-size: 0.65rem; color: #f87171; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${task.lastError}</div>` : ''}
+        `;
+        container.appendChild(el);
+      });
+    }
+
+    function renderEvents(events) {
+      const stream = document.getElementById("events-stream");
+      if (!events || events.length === 0) return;
+
+      stream.innerHTML = "";
+      events.slice(-15).reverse().forEach(e => {
+        const row = document.createElement("div");
+        row.className = "event-row";
+        row.innerHTML = `
+          <span class="event-type">${e.type}</span>
+          <span class="event-meta">${e.taskKey || 'workflow'} | ${e.detail || (e.workerId ? 'worker: ' + e.workerId : '')}</span>
+        `;
+        stream.appendChild(row);
+      });
+    }
+
+    // Initialize with default template
+    loadTemplate();
+  </script>
+</body>
+</html>
