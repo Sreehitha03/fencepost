@@ -1,0 +1,8 @@
+target/
+__MACOSX/
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.log
+scripts/verify_step*.py

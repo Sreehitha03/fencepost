@@ -1,0 +1,47 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:${DB_URL:jdbc:postgresql://localhost:5432/scheduler_test}}
+    username: ${SPRING_DATASOURCE_USERNAME:${DB_USER:${USER:scheduler}}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
+    hikari:
+      maximum-pool-size: 20
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: workflow-engine
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+kafka:
+  enabled: false
+worker:
+  enabled: true
+  concurrency: 4
+  lease-seconds: 30
+  retry-delay-seconds: 5
+  reaper-interval-ms: 5000
+  aging:
+    enabled: true
+    interval-ms: 10000
+    step-seconds: 30
+    max-boost: 200
+outbox:
+  enabled: true
+  batch-size: 50
+  interval-ms: 1000
+saga:
+  retry:
+    enabled: true
+    interval-ms: 5000
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    tags:
+      application: job-scheduler
